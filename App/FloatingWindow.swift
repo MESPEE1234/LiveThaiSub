@@ -22,7 +22,7 @@ final class FloatingWindow: NSObject, ObservableObject {
     private var text = ""
     private var fontSize: CGFloat = 64
     private var pool: CVPixelBufferPool?
-    private static let size = CGSize(width: 1080, height: 300)
+    @Published private(set) var canvas = CGSize(width: 1080, height: 300)
 
     override init() {
         super.init()
@@ -37,6 +37,12 @@ final class FloatingWindow: NSObject, ObservableObject {
 
     func setFontSize(_ size: Double) {
         fontSize = size
+        draw()
+    }
+
+    func setLong(_ long: Bool) {
+        canvas = long ? CGSize(width: 1600, height: 240) : CGSize(width: 1080, height: 300)
+        pool = nil
         draw()
     }
 
@@ -106,8 +112,8 @@ final class FloatingWindow: NSObject, ObservableObject {
         if pool == nil {
             let attributes: [CFString: Any] = [
                 kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey: Int(Self.size.width),
-                kCVPixelBufferHeightKey: Int(Self.size.height),
+                kCVPixelBufferWidthKey: Int(canvas.width),
+                kCVPixelBufferHeightKey: Int(canvas.height),
                 kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
             ]
             CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
@@ -122,13 +128,13 @@ final class FloatingWindow: NSObject, ObservableObject {
         CVPixelBufferLockBaseAddress(pixels, [])
         defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
         guard let context = CGContext(
-            data: CVPixelBufferGetBaseAddress(pixels), width: Int(Self.size.width), height: Int(Self.size.height),
+            data: CVPixelBufferGetBaseAddress(pixels), width: Int(canvas.width), height: Int(canvas.height),
             bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixels), space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
-        let bounds = CGRect(origin: .zero, size: Self.size)
+        let bounds = CGRect(origin: .zero, size: canvas)
         context.setFillColor(UIColor.black.cgColor)
         context.fill(bounds)
-        context.translateBy(x: 0, y: Self.size.height)
+        context.translateBy(x: 0, y: canvas.height)
         context.scaleBy(x: 1, y: -1)
         UIGraphicsPushContext(context)
         defer { UIGraphicsPopContext() }

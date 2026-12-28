@@ -41,7 +41,7 @@ struct ContentView: View {
     private var startSection: some View {
         Section {
             FloatingPreview(window: model.window)
-                .aspectRatio(1080 / 300, contentMode: .fit)
+                .aspectRatio(model.window.canvas.width / model.window.canvas.height, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .listRowInsets(EdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10))
 
@@ -86,18 +86,23 @@ struct ContentView: View {
 
     private var areaSection: some View {
         Section {
-            Toggle("อ่านทั้งจอ", isOn: $model.wholeScreen)
-            if !model.wholeScreen {
-                LabeledContent("อ่านครึ่งล่าง \(Int(model.bottomFraction * 100))%") {
+            Picker("ตำแหน่งซับ", selection: $model.area) {
+                Text("ล่าง").tag(SubtitleArea.bottom)
+                Text("บน").tag(SubtitleArea.top)
+                Text("ทั้งจอ").tag(SubtitleArea.whole)
+            }
+            .pickerStyle(.segmented)
+            if model.area != .whole {
+                LabeledContent("อ่าน \(Int(model.bottomFraction * 100))% ของจอ") {
                     Slider(value: $model.bottomFraction, in: 0.2...0.9, step: 0.05)
                 }
             }
         } header: {
-            Text("บริเวณที่อ่าน")
+            Text("ตำแหน่งซับในจอ")
         } footer: {
-            Text(model.wholeScreen
+            Text(model.area == .whole
                  ? "ข้อความที่ค้างอยู่กับที่ เช่น เมนูหรือโลโก้ จะถูกข้ามหลังผ่านไปประมาณ 8 วินาที"
-                 : "ดูคลิปแนวตั้งหรือไม่เต็มจอ ซับอาจอยู่สูงกว่านี้ ให้เพิ่มเปอร์เซ็นต์หรือเปิดอ่านทั้งจอ")
+                 : "แอปหาเองว่าจอตั้งหรือนอนจากตัวหนังสือบนจอ ถ้าซับอยู่นอกช่วงที่อ่าน ให้เพิ่มเปอร์เซ็นต์หรือเลือกทั้งจอ")
         }
     }
 
@@ -106,6 +111,7 @@ struct ContentView: View {
             LabeledContent("ขนาดตัวอักษร") {
                 Slider(value: $model.fontSize, in: 40...96, step: 4)
             }
+            Toggle("หน้าต่างแบบแถบยาว", isOn: $model.longWindow)
             Picker("ตัวแปล", selection: $model.engine) {
                 Text("Apple (ฟรี ในเครื่อง)").tag(Engine.apple)
                 Text("Google (ออนไลน์)").tag(Engine.google)

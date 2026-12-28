@@ -7,7 +7,8 @@ final class AppModel: ObservableObject {
     @Published var mode: CaptureMode { didSet { save("mode", mode.rawValue); applyMode() } }
     @Published var sourceID: String { didSet { save("source", sourceID); applyLanguages() } }
     @Published var targetID: String { didSet { save("target", targetID); applyLanguages() } }
-    @Published var wholeScreen: Bool { didSet { save("whole", wholeScreen); resetText() } }
+    @Published var area: SubtitleArea { didSet { save("area", area.rawValue); resetText() } }
+    @Published var longWindow: Bool { didSet { save("long", longWindow); window.setLong(longWindow) } }
     @Published var bottomFraction: Double { didSet { save("bottom", bottomFraction) } }
     @Published var fontSize: Double { didSet { save("font", fontSize); window.setFontSize(fontSize) } }
     @Published var engine: Engine { didSet { save("engine", engine.rawValue); translator.engine = engine } }
@@ -19,6 +20,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var frames = 0
     @Published private(set) var ocrMilliseconds = 0
+    @Published private(set) var turnNote = "-"
     @Published private(set) var audioLevel: Float = 0
     @Published private(set) var audioPackets = 0
 
@@ -38,7 +40,8 @@ final class AppModel: ObservableObject {
         mode = arguments.contains("audio") ? .audio : CaptureMode(rawValue: d.string(forKey: "mode") ?? "") ?? .subtitles
         sourceID = d.string(forKey: "source") ?? "en"
         targetID = d.string(forKey: "target") ?? "th"
-        wholeScreen = d.object(forKey: "whole") as? Bool ?? false
+        area = SubtitleArea(rawValue: d.string(forKey: "area") ?? "") ?? (d.bool(forKey: "whole") ? .whole : .bottom)
+        longWindow = d.bool(forKey: "long")
         bottomFraction = d.object(forKey: "bottom") as? Double ?? 0.5
         fontSize = d.object(forKey: "font") as? Double ?? 64
         engine = Engine(rawValue: d.string(forKey: "engine") ?? "") ?? .apple
@@ -49,6 +52,7 @@ final class AppModel: ObservableObject {
         translator.engine = engine
         translator.googleKey = googleKey
         window.setFontSize(fontSize)
+        window.setLong(longWindow)
 
         if demo {
             capturing = true
@@ -130,15 +134,16 @@ final class AppModel: ObservableObject {
         guard mode == .subtitles else { server.requestNextFrame(); return }
         frames += 1
         let settings = SubtitleReader.Settings(languages: Language.source(sourceID).visionCodes, targetIsThai: targetID == "th",
-                                               wholeScreen: wholeScreen, bottomFraction: bottomFraction)
+                                               area: area, fraction: bottomFraction)
         reader.read(frame, settings: settings) { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
                 self.server.requestNextFrame()
                 self.ocrMilliseconds = result.milliseconds
+                self.turnNote = result.turnNote
                 if let error = result.error { self.lastError = "อ่านซับ: \(error)" }
                 guard self.mode == .subtitles else { return }
-                self.tracker.ignoreStaticText = self.wholeScreen
+                self.tracker.ignoreStaticText = self.area == .whole
                 switch self.tracker.update(result.lines, now: ProcessInfo.processInfo.systemUptime) {
                 case .none: break
                 case .show(let text):
@@ -189,10 +194,11 @@ final class AppModel: ObservableObject {
         โหมด: \(mode == .subtitles ? "ซับ" : "เสียง") | \(sourceID) → \(targetID) | \(engine.rawValue)
         แชร์จอ: \(capturing ? "เชื่อมแล้ว" : "ยังไม่เชื่อม") | หน้าต่างลอย: \(window.isOpen ? "เปิด" : "ปิด")
         ภาพ: \(frames) | OCR: \(ocrMilliseconds) ms | เสียง: \(audioPackets) ชุด, ระดับ \(String(format: "%.3f", audioLevel))
+        อ่าน: \(area.rawValue) \(Int(bottomFraction * 100))% | ทิศภาพ: \(turnNote)
         ภาษา: \(translator.status)
         ต้นฉบับ: \(original.isEmpty ? "-" : original)
         ข้อผิดพลาด: \(lastError ?? "-")
-        \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)
+        v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") | \(UIDevice.current.systemName) \(UIDevice.current.systemVersion)
         """
     }
 }
