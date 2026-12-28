@@ -1,0 +1,69 @@
+name: Build
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Test the text and audio logic
+        run: swift test
+      - name: Create the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project LiveThaiSub.xcodeproj -scheme LiveThaiSub -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee build.log | grep -E "error:|warning: unre|BUILD" || { tail -60 build.log; exit 1; }
+      - name: Package
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/LiveThaiSub.app Payload/
+          test -d Payload/LiveThaiSub.app/PlugIns/Broadcast.appex
+          zip -qry LiveThaiSub.ipa Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LiveThaiSub-ipa
+          path: LiveThaiSub.ipa
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+  screenshots:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Run in the simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([x['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')][-1])")
+          xcodebuild -project LiveThaiSub.xcodeproj -scheme LiveThaiSub -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO -quiet
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/LiveThaiSub.app
+          mkdir shots
+          for mode in subtitles audio; do
+            xcrun simctl launch --terminate-running-process "$UDID" com.pp.livethaisub -demo $mode
+            sleep 8
+            xcrun simctl io "$UDID" screenshot "shots/$mode.png"
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: screenshots
+          path: shots
