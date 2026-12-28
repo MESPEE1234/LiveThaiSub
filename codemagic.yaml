@@ -29,7 +29,7 @@ workflows:
         ignore_failure: true
         script: |
           set -e
-          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([x['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')][-1])")
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([x['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for x in v if x['name'].startswith('iPhone') and x['name'].endswith('Pro')][-1])")
           xcodebuild -project LiveThaiSub.xcodeproj -scheme LiveThaiSub -configuration Debug \
             -destination "id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO -quiet
           xcrun simctl boot "$UDID" || true
