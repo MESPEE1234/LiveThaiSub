@@ -1,0 +1,47 @@
+workflows:
+  ipa:
+    name: LiveThaiSub IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    environment:
+      xcode: latest
+    scripts:
+      - name: Test the text and audio logic
+        script: swift test
+      - name: Create the Xcode project
+        script: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build
+        script: |
+          set -o pipefail
+          xcodebuild -project LiveThaiSub.xcodeproj -scheme LiveThaiSub -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO > build.log 2>&1 \
+            || { grep "error:" build.log | sort -u; tail -40 build.log; exit 1; }
+      - name: Package
+        script: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/LiveThaiSub.app Payload/
+          test -d Payload/LiveThaiSub.app/PlugIns/Broadcast.appex
+          zip -qry LiveThaiSub.ipa Payload
+      - name: Screenshots
+        ignore_failure: true
+        script: |
+          set -e
+          UDID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([x['udid'] for r,v in json.load(sys.stdin)['devices'].items() if 'iOS' in r for x in v if x['name'].startswith('iPhone')][-1])")
+          xcodebuild -project LiveThaiSub.xcodeproj -scheme LiveThaiSub -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO -quiet
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/LiveThaiSub.app
+          mkdir -p shots
+          for mode in subtitles audio; do
+            xcrun simctl launch --terminate-running-process "$UDID" com.pp.livethaisub -demo $mode
+            sleep 8
+            xcrun simctl io "$UDID" screenshot "shots/$mode.png"
+          done
+    artifacts:
+      - LiveThaiSub.ipa
+      - shots/*.png
+      - build.log
