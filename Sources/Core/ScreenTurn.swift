@@ -35,13 +35,27 @@ enum ScreenTurn {
         guard total >= 8, let best = votes.max(), Double(best) >= 0.7 * Double(total) else { return nil }
         return votes.firstIndex(of: best)
     }
+}
 
-    /// `y` is measured from the top, 0...1.
-    static func contains(_ y: Double, area: SubtitleArea, fraction: Double) -> Bool {
+/// A part of the screen, as fractions measured from the top left.
+struct ReadRegion: Equatable {
+    var x = 0.0, y = 0.0, width = 1.0, height = 1.0
+
+    /// The part to read inside `focus` (the video), or inside the whole screen.
+    static func make(area: SubtitleArea, fraction: Double, focus: ReadRegion?) -> ReadRegion {
+        var r = focus ?? ReadRegion()
         switch area {
-        case .whole: return true
-        case .bottom: return y >= 1 - fraction
-        case .top: return y <= fraction
+        case .whole: break
+        case .bottom:
+            r.y += r.height * (1 - fraction)
+            r.height *= fraction
+        case .top: r.height *= fraction
         }
+        return r
+    }
+
+    /// `left` is where the line starts, `middle` its vertical centre.
+    func contains(left: Double, middle: Double) -> Bool {
+        left >= x - 0.02 && left <= x + width && middle >= y && middle <= y + height
     }
 }
