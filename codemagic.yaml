@@ -36,7 +36,7 @@ workflows:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" sim/Build/Products/Debug-iphonesimulator/LiveThaiSub.app
           mkdir -p shots
-          for mode in subtitles audio; do
+          for mode in subtitles browser; do
             xcrun simctl launch --terminate-running-process "$UDID" com.pp.livethaisub -demo $mode
             sleep 8
             xcrun simctl io "$UDID" screenshot "shots/$mode.png"
