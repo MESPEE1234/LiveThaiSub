@@ -10,6 +10,10 @@ final class AppModel: ObservableObject {
     @Published var area: SubtitleArea { didSet { save("area", area.rawValue); resetText() } }
     @Published var longWindow: Bool { didSet { save("long", longWindow); window.setLong(longWindow) } }
     @Published var bottomFraction: Double { didSet { save("bottom", bottomFraction) } }
+    @Published var textSide: TextSide { didSet { save("side", textSide.rawValue); window.setSide(textSide) } }
+    @Published var overlayFont: Double { didSet { save("overlayFont", overlayFont); overlay.setStyle(font: overlayFont, shade: overlayShade) } }
+    @Published var overlayShade: Double { didSet { save("overlayShade", overlayShade); overlay.setStyle(font: overlayFont, shade: overlayShade) } }
+    @Published private(set) var browsing = false
     @Published var fontSize: Double { didSet { save("font", fontSize); window.setFontSize(fontSize) } }
     @Published var engine: Engine { didSet { save("engine", engine.rawValue); translator.engine = engine } }
     @Published var googleKey: String { didSet { save("googleKey", googleKey); translator.googleKey = googleKey } }
@@ -26,6 +30,9 @@ final class AppModel: ObservableObject {
 
     let translator = Translator()
     let window = FloatingWindow()
+    let browser = Browser()
+    let overlay = SubtitleOverlay()
+    private var focus: ReadRegion?
     private let server = LoopbackServer()
     private let reader = SubtitleReader()
     private let speech = SpeechReader()
@@ -42,6 +49,9 @@ final class AppModel: ObservableObject {
         targetID = d.string(forKey: "target") ?? "th"
         area = SubtitleArea(rawValue: d.string(forKey: "area") ?? "") ?? (d.bool(forKey: "whole") ? .whole : .bottom)
         longWindow = d.bool(forKey: "long")
+        textSide = TextSide(rawValue: d.string(forKey: "side") ?? "") ?? .center
+        overlayFont = d.object(forKey: "overlayFont") as? Double ?? 22
+        overlayShade = d.object(forKey: "overlayShade") as? Double ?? 0.3
         bottomFraction = d.object(forKey: "bottom") as? Double ?? 0.5
         fontSize = d.object(forKey: "font") as? Double ?? 64
         engine = Engine(rawValue: d.string(forKey: "engine") ?? "") ?? .apple
@@ -53,12 +63,16 @@ final class AppModel: ObservableObject {
         translator.googleKey = googleKey
         window.setFontSize(fontSize)
         window.setLong(longWindow)
+        window.setSide(textSide)
+        overlay.setStyle(font: overlayFont, shade: overlayShade)
+        browser.onFocus = { [weak self] region in self?.focus = region }
 
         if demo {
             capturing = true
             original = "Where have you been all night?"
             translated = "คุณไปอยู่ที่ไหนมาทั้งคืน?"
             window.show(translated)
+            if arguments.contains("browser") { openBrowser() }
             return
         }
         connect()
@@ -92,7 +106,8 @@ final class AppModel: ObservableObject {
         audioPackets = 0
         resetText()
         window.show(on ? "กำลังรอ\(mode == .subtitles ? "ซับ" : "เสียงพูด")…" : "หยุดแล้ว")
-        if on && !window.isOpen { window.open() }
+        overlay.setText(on ? "กำลังรอ\(mode == .subtitles ? "ซับ" : "เสียงพูด")… ลากแถบนี้ได้" : "")
+        if on && !browsing && !window.isOpen { window.open() }
         if !on { speech.stop() }
     }
 
@@ -134,7 +149,8 @@ final class AppModel: ObservableObject {
         guard mode == .subtitles else { server.requestNextFrame(); return }
         frames += 1
         let settings = SubtitleReader.Settings(languages: Language.source(sourceID).visionCodes, targetIsThai: targetID == "th",
-                                               area: area, fraction: bottomFraction)
+                                               area: area, fraction: bottomFraction,
+                                               focus: browsing ? focus : nil)
         reader.read(frame, settings: settings) { [weak self] result in
             Task { @MainActor in
                 guard let self else { return }
@@ -154,6 +170,7 @@ final class AppModel: ObservableObject {
                     self.original = ""
                     self.translated = ""
                     self.window.show("")
+                    self.overlay.setText("")
                 }
             }
         }
@@ -178,6 +195,7 @@ final class AppModel: ObservableObject {
             self.original = ""
             self.translated = ""
             self.window.show("")
+            self.overlay.setText("")
         }
     }
 
@@ -187,6 +205,23 @@ final class AppModel: ObservableObject {
         translated = text
         tracker.ownText = text
         window.show(text)
+        overlay.setText(text)
+    }
+
+    // MARK: Browser
+
+    func openBrowser() {
+        browsing = true
+        if window.isOpen { window.close() }
+        overlay.show()
+        overlay.setText(demo ? translated : capturing ? "" : "คำแปลจะขึ้นตรงนี้ ลากไปวางได้")
+    }
+
+    func closeBrowser() {
+        browser.stop()
+        overlay.hide()
+        focus = nil
+        browsing = false
     }
 
     var report: String {

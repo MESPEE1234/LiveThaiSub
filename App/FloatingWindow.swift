@@ -3,6 +3,8 @@ import AVKit
 import SwiftUI
 import UIKit
 
+enum TextSide: String, CaseIterable { case left, center, right }
+
 final class SampleBufferView: UIView {
     override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
     var displayLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
@@ -20,6 +22,7 @@ final class FloatingWindow: NSObject, ObservableObject {
     private var keepAlive = SilentAudio()
     private var timer: Timer?
     private var text = ""
+    private var side = TextSide.center
     private var fontSize: CGFloat = 64
     private var pool: CVPixelBufferPool?
     @Published private(set) var canvas = CGSize(width: 1080, height: 300)
@@ -40,8 +43,13 @@ final class FloatingWindow: NSObject, ObservableObject {
         draw()
     }
 
+    func setSide(_ new: TextSide) {
+        side = new
+        draw()
+    }
+
     func setLong(_ long: Bool) {
-        canvas = long ? CGSize(width: 1600, height: 240) : CGSize(width: 1080, height: 300)
+        canvas = long ? CGSize(width: 1600, height: 170) : CGSize(width: 1080, height: 300)
         pool = nil
         draw()
     }
@@ -141,7 +149,7 @@ final class FloatingWindow: NSObject, ObservableObject {
 
         let area = bounds.insetBy(dx: 36, dy: 16)
         let style = NSMutableParagraphStyle()
-        style.alignment = .center
+        style.alignment = side == .left ? .left : side == .right ? .right : .center
         style.lineBreakMode = .byWordWrapping
         var size = fontSize
         var string = NSAttributedString()

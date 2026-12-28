@@ -11,6 +11,7 @@ final class SubtitleReader {
         var targetIsThai: Bool
         var area: SubtitleArea
         var fraction: Double
+        var focus: ReadRegion?
     }
 
     struct Result {
@@ -70,7 +71,8 @@ final class SubtitleReader {
             emptyReads = 0
             return try probe(image, reported, from: turn ?? 0, settings)
         }
-        let found = try perform(image, ScreenTurn.rotate(reported, by: turn), settings.area, settings)
+        let region = ReadRegion.make(area: settings.area, fraction: settings.fraction, focus: settings.focus)
+        let found = try perform(image, ScreenTurn.rotate(reported, by: turn), region, settings)
         emptyReads = found.lines.isEmpty ? emptyReads + 1 : 0
         if let extra = ScreenTurn.needed(found.directions), extra != 0 {
             return try probe(image, reported, from: turn, settings)
@@ -80,34 +82,32 @@ final class SubtitleReader {
 
     private func probe(_ image: CGImage, _ reported: UInt8, from start: Int, _ settings: Settings) throws -> [OCRLine] {
         var turn = start
-        var best = try perform(image, ScreenTurn.rotate(reported, by: turn), .whole, settings)
+        var best = try perform(image, ScreenTurn.rotate(reported, by: turn), ReadRegion(), settings)
         if let extra = ScreenTurn.needed(best.directions), extra != 0 {
-            let candidate = try perform(image, ScreenTurn.rotate(reported, by: turn + extra), .whole, settings)
+            let candidate = try perform(image, ScreenTurn.rotate(reported, by: turn + extra), ReadRegion(), settings)
             if candidate.score >= best.score * 0.8 {
                 best = candidate
                 turn = (turn + extra) % 4
             }
         }
         // Vision can read upside-down text without saying so; upright text reads clearly better.
-        let flipped = try perform(image, ScreenTurn.rotate(reported, by: turn + 2), .whole, settings)
+        let flipped = try perform(image, ScreenTurn.rotate(reported, by: turn + 2), ReadRegion(), settings)
         if flipped.score > best.score * 1.2 {
             best = flipped
             turn = (turn + 2) % 4
         }
         if best.score >= 8 { corrections[reported] = turn }
-        return best.lines.filter { ScreenTurn.contains($0.y, area: settings.area, fraction: settings.fraction) }
+        let region = ReadRegion.make(area: settings.area, fraction: settings.fraction, focus: settings.focus)
+        return best.lines.filter { region.contains(left: $0.x, middle: $0.y) }
     }
 
-    private func perform(_ image: CGImage, _ exif: UInt8, _ area: SubtitleArea, _ settings: Settings) throws -> Found {
+    private func perform(_ image: CGImage, _ exif: UInt8, _ part: ReadRegion, _ settings: Settings) throws -> Found {
         let orientation = CGImagePropertyOrientation(rawValue: UInt32(exif)) ?? .up
         let sideways = exif == 6 || exif == 8
         let width = Double(sideways ? image.height : image.width), height = Double(sideways ? image.width : image.height)
-        let region: CGRect  // origin bottom-left
-        switch area {
-        case .whole: region = CGRect(x: 0, y: 0, width: 1, height: 1)
-        case .bottom: region = CGRect(x: 0, y: 0, width: 1, height: settings.fraction)
-        case .top: region = CGRect(x: 0, y: 1 - settings.fraction, width: 1, height: settings.fraction)
-        }
+        // Vision measures from the bottom left.
+        let region = CGRect(x: max(0, part.x), y: max(0, 1 - part.y - part.height), width: min(1, part.width), height: min(1, part.height))
+            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
@@ -130,11 +130,11 @@ final class SubtitleReader {
             guard let best = observation.topCandidates(1).first else { continue }
             let box = observation.boundingBox  // relative to the region
             found.lines.append(OCRLine(
-                text: best.string, confidence: best.confidence, x: Double(box.minX),
+                text: best.string, confidence: best.confidence, x: Double(region.minX) + Double(box.minX) * Double(region.width),
                 y: 1 - (Double(region.minY) + Double(box.midY) * Double(region.height))))
             found.directions.append(ScreenTurn.Line(
                 weight: best.confidence >= 0.3 ? TextTools.key(best.string).count : 0,
-                dx: Double(observation.topRight.x - observation.topLeft.x) * width,
+                dx: Double(observation.topRight.x - observation.topLeft.x) * width * Double(region.width),
                 dy: Double(observation.topRight.y - observation.topLeft.y) * height * Double(region.height)))
         }
         return found

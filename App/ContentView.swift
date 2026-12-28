@@ -5,9 +5,21 @@ struct ContentView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
+        ZStack {
+            settings
+            // Kept in the same view tree so the translation session stays alive behind it.
+            if model.browsing { BrowserScreen(browser: model.browser) }
+        }
+        .translationTask(model.translator.configuration) { session in
+            await model.translator.hold(session)
+        }
+    }
+
+    private var settings: some View {
         NavigationStack {
             Form {
                 modeSection
+                browserSection
                 startSection
                 languageSection
                 if model.mode == .subtitles { areaSection }
@@ -16,8 +28,15 @@ struct ContentView: View {
             }
             .navigationTitle("ซับไทยสด")
         }
-        .translationTask(model.translator.configuration) { session in
-            await model.translator.hold(session)
+    }
+
+    private var browserSection: some View {
+        Section {
+            Button { model.openBrowser() } label: { Label("เปิดเบราว์เซอร์แปลซับ", systemImage: "safari") }
+        } header: {
+            Text("ดูคลิปจากเว็บ")
+        } footer: {
+            Text("แถบคำแปลลากไปวางตรงไหนก็ได้และไม่มีกล่องดำ")
         }
     }
 
@@ -57,7 +76,7 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay { BroadcastButton() }
         } header: {
-            Text("เริ่มใช้")
+            Text("ดูคลิปในแอปอื่น (หน้าต่างลอย)")
         } footer: {
             Text("กดข้อ 1 และ 2 แล้วสลับไปเปิดคลิปได้เลย ลากหน้าต่างลอยไปไว้ตรงที่ไม่บังซับ แอปไม่บันทึกภาพหรือเสียงไว้ ภาพอ่านในเครื่อง ส่วนเสียงบางภาษาอาจส่งไปถอดที่เซิร์ฟเวอร์ของ Apple")
         }
@@ -111,7 +130,12 @@ struct ContentView: View {
             LabeledContent("ขนาดตัวอักษร") {
                 Slider(value: $model.fontSize, in: 40...96, step: 4)
             }
-            Toggle("หน้าต่างแบบแถบยาว", isOn: $model.longWindow)
+            Toggle("หน้าต่างลอยแบบแถบยาวเตี้ย", isOn: $model.longWindow)
+            Picker("ข้อความชิด", selection: $model.textSide) {
+                Text("ซ้าย").tag(TextSide.left)
+                Text("กลาง").tag(TextSide.center)
+                Text("ขวา").tag(TextSide.right)
+            }
             Picker("ตัวแปล", selection: $model.engine) {
                 Text("Apple (ฟรี ในเครื่อง)").tag(Engine.apple)
                 Text("Google (ออนไลน์)").tag(Engine.google)
